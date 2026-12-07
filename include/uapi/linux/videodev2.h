@@ -1113,6 +1113,7 @@ struct v4l2_buffer {
 #define V4L2_BUF_FLAG_TSTAMP_SRC_SOE		0x00010000
 /* mem2mem encoder/decoder */
 #define V4L2_BUF_FLAG_LAST			0x00100000
+#define V4L2_BUF_FLAG_REQUEST_FD		0x00800000
 /* Vendor extensions */
 #define V4L2_BUF_FLAG_CODECCONFIG		0x00020000
 #define V4L2_BUF_FLAG_END_OF_SUBFRAME		0x00000080
