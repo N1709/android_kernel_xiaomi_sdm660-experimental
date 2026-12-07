@@ -155,8 +155,6 @@
 # define nmi_uaccess_okay() true
 #endif
 
-#ifdef CONFIG_MMU
-
 #ifdef CONFIG_HAVE_RCU_TABLE_FREE
 /*
  * Semi RCU freeing of the page directories.
@@ -461,25 +459,6 @@ static inline void tlb_change_page_size(struct mmu_gather *tlb,
 
 	tlb->page_size = page_size;
 #endif
-}
-
-static inline unsigned long tlb_get_unmap_shift(struct mmu_gather *tlb)
-{
-	if (tlb->cleared_ptes)
-		return PAGE_SHIFT;
-	if (tlb->cleared_pmds)
-		return PMD_SHIFT;
-	if (tlb->cleared_puds)
-		return PUD_SHIFT;
-	if (tlb->cleared_p4ds)
-		return P4D_SHIFT;
-
-	return PAGE_SHIFT;
-}
-
-static inline unsigned long tlb_get_unmap_size(struct mmu_gather *tlb)
-{
-	return 1UL << tlb_get_unmap_shift(tlb);
 }
 
 static inline unsigned long tlb_get_unmap_shift(struct mmu_gather *tlb)

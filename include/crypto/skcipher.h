@@ -508,7 +508,6 @@ static inline int crypto_skcipher_encrypt(struct skcipher_request *req)
 		ret = -ENOKEY;
 	else
 		ret = tfm->encrypt(req);
-	crypto_stat_skcipher_encrypt(req, ret, tfm->base.__crt_alg);
 	return ret;
 }
 
@@ -532,7 +531,6 @@ static inline int crypto_skcipher_decrypt(struct skcipher_request *req)
 		ret = -ENOKEY;
 	else
 		ret = tfm->decrypt(req);
-	crypto_stat_skcipher_decrypt(req, ret, tfm->base.__crt_alg);
 	return ret;
 }
 
