@@ -12,6 +12,8 @@
 #include <vdso/datapage.h>
 #include <vdso/helpers.h>
 
+#include <uapi/linux/time.h>
+
 #ifdef BUILD_VDSO32_64
 typedef u64 gtod_long_t;
 #else

@@ -6488,6 +6488,7 @@ static struct sk_buff *populate_skb(char *buf, int size)
 	skb->vlan_tci = SKB_VLAN_TCI;
 	skb->vlan_present = SKB_VLAN_PRESENT;
 	skb->vlan_proto = htons(ETH_P_IP);
+	dev_net_set(&dev, &init_net);
 	skb->dev = &dev;
 	skb->dev->ifindex = SKB_DEV_IFINDEX;
 	skb->dev->type = SKB_DEV_TYPE;

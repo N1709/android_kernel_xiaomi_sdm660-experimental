@@ -83,6 +83,8 @@ struct msm_pingroup {
 	u32 intr_target_reg;
 	u32 dir_conn_reg;
 
+	unsigned int tile:2;
+
 	unsigned mux_bit:5;
 
 	unsigned pull_bit:5;

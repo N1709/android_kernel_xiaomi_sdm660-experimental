@@ -472,6 +472,7 @@ void speculation_ctrl_update(unsigned long tif)
 /* Called from seccomp/prctl update */
 void speculation_ctrl_update_current(void)
 {
+	/* Forced update. Make sure all relevant TIF flags are different */
 	preempt_disable();
 	speculation_ctrl_update(speculation_ctrl_update_tif(current));
 	preempt_enable();

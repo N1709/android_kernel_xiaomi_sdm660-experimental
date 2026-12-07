@@ -47,7 +47,7 @@ struct pci_test {
 	unsigned long	size;
 };
 
-static int run_test(struct pci_test *test)
+static void run_test(struct pci_test *test)
 {
 	int ret = -EINVAL;
 	int fd;

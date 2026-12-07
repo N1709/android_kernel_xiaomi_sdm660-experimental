@@ -2074,6 +2074,9 @@ static int fn_trie_dump_leaf(struct key_vector *l, struct fib_table *tb,
 	    !filter->dump_exceptions || !filter->dump_routes)
 		flags |= NLM_F_DUMP_FILTERED;
 
+	if (filter->filter_set)
+		flags |= NLM_F_DUMP_FILTERED;
+
 	s_i = cb->args[4];
 	s_fa = cb->args[5];
 	i = 0;

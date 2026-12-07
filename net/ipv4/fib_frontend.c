@@ -887,6 +887,7 @@ static int inet_dump_fib(struct sk_buff *skb, struct netlink_callback *cb)
 					  .dump_exceptions = true };
 	const struct nlmsghdr *nlh = cb->nlh;
 	struct net *net = sock_net(skb->sk);
+	struct fib_dump_filter filter = {};
 	unsigned int h, s_h;
 	unsigned int e = 0, s_e;
 	struct fib_table *tb;

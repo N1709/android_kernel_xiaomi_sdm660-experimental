@@ -217,6 +217,7 @@ static struct target_type linear_target = {
 #ifdef CONFIG_BLK_DEV_ZONED
 	.end_io = dm_linear_end_io,
 	.features = DM_TARGET_PASSES_INTEGRITY | DM_TARGET_ZONED_HM,
+	.report_zones = linear_report_zones,
 #else
 	.features = DM_TARGET_PASSES_INTEGRITY,
 #endif

@@ -74,7 +74,6 @@ config BLK_DEV_BSG
 
 config BLK_DEV_BSGLIB
 	bool "Block layer SG support v4 helper lib"
-	default n
 	select BLK_DEV_BSG
 	select BLK_SCSI_REQUEST
 	help
@@ -163,7 +162,6 @@ config BLK_CGROUP_IOLATENCY
 
 config BLK_WBT_SQ
 	bool "Single queue writeback throttling"
-	default n
 	depends on BLK_WBT
 	help
 	Enable writeback throttling by default on legacy single queue devices
@@ -244,5 +242,8 @@ config BLK_MQ_RDMA
 	bool
 	depends on BLOCK && INFINIBAND
 	default y
+
+config BLK_PM
+	def_bool BLOCK && PM
 
 source block/Kconfig.iosched

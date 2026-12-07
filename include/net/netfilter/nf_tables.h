@@ -1307,6 +1307,7 @@ static inline int nft_set_elem_is_dead(const struct nft_set_ext *ext)
  *	@list: used internally
  *	@binding_list: list of objects with possible bindings
  *	@msg_type: message type
+ *	@put_net: ctx->net needs to be put
  *	@ctx: transaction context
  *	@data: internal information related to the transaction
  */
@@ -1314,6 +1315,7 @@ struct nft_trans {
 	struct list_head		list;
 	struct list_head		binding_list;
 	int				msg_type;
+	bool				put_net;
 	struct nft_ctx			ctx;
 	char				data[0];
 };

@@ -80,6 +80,11 @@ static inline void *etm_perf_sink_config(struct perf_output_handle *handle)
 	return NULL;
 }
 
+static inline void *etm_perf_sink_config(struct perf_output_handle *handle)
+{
+	return NULL;
+}
+
 #endif /* CONFIG_CORESIGHT */
 
 #endif

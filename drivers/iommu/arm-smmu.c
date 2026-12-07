@@ -62,6 +62,7 @@
 #include <linux/notifier.h>
 
 #include <linux/amba/bus.h>
+#include <linux/fsl/mc.h>
 
 #include <soc/qcom/msm_tz_smmu.h>
 #include <soc/qcom/scm.h>
@@ -386,6 +387,7 @@ struct arm_smmu_domain {
 	const struct iommu_gather_ops	*tlb_ops;
 	struct arm_smmu_cfg		cfg;
 	enum arm_smmu_domain_stage	stage;
+	bool				non_strict;
 	struct mutex			init_mutex; /* Protects smmu pointer */
 	spinlock_t			cb_lock; /* Serialises ATS1* ops */
 	spinlock_t			sync_lock; /* Serialises TLB syncs */
@@ -1658,7 +1660,8 @@ static void arm_smmu_tlb_inv_context_s2(void *cookie)
 	struct arm_smmu_device *smmu = smmu_domain->smmu;
 	void __iomem *base = ARM_SMMU_GR0(smmu);
 
-	writel_relaxed(smmu_domain->cfg.vmid, base + ARM_SMMU_GR0_TLBIVMID);
+	/* NOTE: see above */
+	writel(smmu_domain->cfg.vmid, base + ARM_SMMU_GR0_TLBIVMID);
 	arm_smmu_tlb_sync_global(smmu);
 }
 
@@ -2641,6 +2644,9 @@ static int arm_smmu_init_domain_context(struct iommu_domain *domain,
 			.iova_end	= domain->geometry.aperture_end,
 		};
 	}
+
+	if (smmu_domain->non_strict)
+		pgtbl_cfg.quirks |= IO_PGTABLE_QUIRK_NON_STRICT;
 
 	smmu_domain->smmu = smmu;
 	smmu_domain->dev = dev;
@@ -4286,12 +4292,6 @@ static int __arm_smmu_domain_set_attr(struct iommu_domain *domain,
 			ret = -EPERM;
 			goto out;
 		}
-
-		if (*(int *)data)
-			smmu_domain->stage = ARM_SMMU_DOMAIN_NESTED;
-		else
-			smmu_domain->stage = ARM_SMMU_DOMAIN_S1;
-
 		break;
 	case DOMAIN_ATTR_PROCID:
 		if (smmu_domain->smmu != NULL) {
@@ -4527,7 +4527,7 @@ static int __arm_smmu_domain_set_attr2(struct iommu_domain *domain,
 	}
 
 	default:
-		ret = -ENODEV;
+		ret = -EINVAL;
 	}
 
 	return ret;
@@ -5683,6 +5683,10 @@ static void arm_smmu_bus_init(void)
 		pci_request_acs();
 		bus_set_iommu(&pci_bus_type, &arm_smmu_ops);
 	}
+#endif
+#ifdef CONFIG_FSL_MC_BUS
+	if (!iommu_present(&fsl_mc_bus_type))
+		bus_set_iommu(&fsl_mc_bus_type, &arm_smmu_ops);
 #endif
 }
 

@@ -3,7 +3,7 @@
  * Copyright (c) 2012-2014, 2016-2018 The Linux Foundation. All rights reserved.
  */
 
-#include <linux/gpio.h>
+#include <linux/gpio/driver.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>

@@ -149,8 +149,6 @@ static int hclgevf_init_cmd_queue(struct hclgevf_dev *hdev,
 		hclgevf_write_dev(hw, HCLGEVF_NIC_CRQ_TAIL_REG, 0);
 		break;
 	}
-
-	return 0;
 }
 
 void hclgevf_cmd_setup_basic_desc(struct hclgevf_desc *desc,
