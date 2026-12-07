@@ -590,9 +590,6 @@ enum {
 /* maximum retry of EIO'ed page */
 #define MAX_RETRY_PAGE_EIO			100
 
-/* maximum retry quota flush count */
-#define DEFAULT_RETRY_QUOTA_FLUSH_COUNT		8
-
 #define F2FS_LINK_MAX	0xffffffff	/* maximum link count per file */
 
 #define MAX_DIR_RA_PAGES	4	/* maximum ra pages of dir */
@@ -2637,8 +2634,6 @@ static inline int inc_valid_node_count(struct f2fs_sb_info *sbi,
 
 	if (!__allow_reserved_blocks(sbi, inode, false))
 		valid_block_count += F2FS_OPTION(sbi).root_reserved_blocks;
-	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
-		valid_block_count += sbi->unusable_block_count;
 
 	if (F2FS_IO_ALIGNED(sbi))
 		valid_block_count += sbi->blocks_per_seg *
@@ -2874,15 +2869,6 @@ static inline bool is_idle(struct f2fs_sb_info *sbi, int type)
 			(type == DISCARD_TIME || type == GC_TIME))
 		return true;
 
-	return f2fs_time_over(sbi, type);
-}
-
-static inline bool is_idle(struct f2fs_sb_info *sbi, int type)
-{
-	if (get_pages(sbi, F2FS_RD_DATA) || get_pages(sbi, F2FS_RD_NODE) ||
-		get_pages(sbi, F2FS_RD_META) || get_pages(sbi, F2FS_WB_DATA) ||
-		get_pages(sbi, F2FS_WB_CP_DATA))
-		return false;
 	return f2fs_time_over(sbi, type);
 }
 

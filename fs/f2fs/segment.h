@@ -635,15 +635,6 @@ static inline bool f2fs_is_checkpoint_ready(struct f2fs_sb_info *sbi)
 	return false;
 }
 
-static inline int f2fs_is_checkpoint_ready(struct f2fs_sb_info *sbi)
-{
-	if (likely(!is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
-		return 0;
-	if (likely(!has_not_enough_free_secs(sbi, 0, 0)))
-		return 0;
-	return -ENOSPC;
-}
-
 static inline bool excess_prefree_segs(struct f2fs_sb_info *sbi)
 {
 	return prefree_segments(sbi) > SM_I(sbi)->rec_prefree_segments;
