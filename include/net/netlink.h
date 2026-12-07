@@ -370,6 +370,9 @@ int __nla_validate(const struct nlattr *head, int len, int maxtype,
 int __nla_parse(struct nlattr **tb, int maxtype, const struct nlattr *head,
 		int len, const struct nla_policy *policy, unsigned int validate,
 		struct netlink_ext_ack *extack);
+int nla_parse_strict(struct nlattr **tb, int maxtype, const struct nlattr *head,
+		     int len, const struct nla_policy *policy,
+		     struct netlink_ext_ack *extack);
 int nla_policy_len(const struct nla_policy *, int);
 struct nlattr *nla_find(const struct nlattr *head, int len, int attrtype);
 size_t nla_strlcpy(char *dst, const struct nlattr *nla, size_t dstsize);

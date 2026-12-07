@@ -158,6 +158,8 @@ int xdp_update_frame_from_buff(struct xdp_buff *xdp,
 	return 0;
 }
 
+struct xdp_frame *xdp_convert_zc_to_xdp_frame(struct xdp_buff *xdp);
+
 /* Convert xdp_buff to xdp_frame */
 static inline
 struct xdp_frame *xdp_convert_buff_to_frame(struct xdp_buff *xdp)
