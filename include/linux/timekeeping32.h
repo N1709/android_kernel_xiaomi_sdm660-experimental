@@ -22,16 +22,9 @@ static inline unsigned long get_seconds(void)
 
 static inline struct timespec current_kernel_time(void)
 {
-	struct timespec64 now;
+	struct timespec64 now = current_kernel_time64();
 
-	ktime_get_real_ts64(&now);
-	tv->tv_sec = now.tv_sec;
-	tv->tv_usec = now.tv_nsec/1000;
-}
-
-static inline unsigned long get_seconds(void)
-{
-	return ktime_get_real_seconds();
+	return timespec64_to_timespec(now);
 }
 
 static inline void getnstimeofday(struct timespec *ts)
