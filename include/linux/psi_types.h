@@ -7,7 +7,10 @@
 #include <linux/kref.h>
 #include <linux/wait.h>
 #include <linux/timer.h>
-#include <linux/sched.h>
+
+#ifndef TASK_COMM_LEN
+#define TASK_COMM_LEN 16
+#endif
 
 #ifdef CONFIG_PSI
 
