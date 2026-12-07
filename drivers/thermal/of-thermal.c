@@ -16,6 +16,7 @@
 #include <linux/list.h>
 
 #define CREATE_TRACE_POINTS
+#include "thermal_core.h"
 #include <trace/events/thermal_virtual.h>
 
 #include "thermal_core.h"
@@ -33,6 +34,21 @@ struct __thermal_cooling_bind_param {
 	struct device_node *cooling_device;
 	unsigned long min;
 	unsigned long max;
+};
+
+/**
+ * struct __thermal_bind_param - a match between trip and cooling device
+ * @tcbp: a pointer to an array of cooling devices
+ * @count: number of elements in array
+ * @trip_id: the trip point index
+ * @usage: the percentage (from 0 to 100) of cooling contribution
+ */
+
+struct __thermal_bind_params {
+	struct __thermal_cooling_bind_param *tcbp;
+	unsigned int count;
+	unsigned int trip_id;
+	unsigned int usage;
 };
 
 /**
