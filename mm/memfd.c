@@ -31,42 +31,26 @@
 static void memfd_tag_pins(struct xa_state *xas)
 {
 	struct page *page;
-	int latency = 0;
-	int cache_count;
+	unsigned int tagged = 0;
 
 	lru_add_drain();
-	start = 0;
 
-	xa_lock_irq(&mapping->i_pages);
-	radix_tree_for_each_slot(slot, &mapping->i_pages, &iter, start) {
-		cache_count = 1;
-		page = radix_tree_deref_slot_protected(slot, &mapping->i_pages.xa_lock);
-		if (!page || radix_tree_exception(page) || PageTail(page)) {
-			if (radix_tree_deref_retry(page)) {
-				slot = radix_tree_iter_retry(&iter);
-				continue;
-			}
-		} else {
-			if (PageTransHuge(page) && !PageHuge(page))
-				cache_count = HPAGE_PMD_NR;
-			if (cache_count !=
-			    page_count(page) - total_mapcount(page)) {
-				radix_tree_tag_set(&mapping->i_pages,
-						iter.index, MEMFD_TAG_PINNED);
-			}
-		}
-
-		latency += cache_count;
-		if (latency < 1024)
+	xas_lock_irq(xas);
+	xas_for_each(xas, page, ULONG_MAX) {
+		if (xa_is_value(page))
 			continue;
-		latency = 0;
+		if (page_count(page) - page_mapcount(page) > 1)
+			xas_set_mark(xas, MEMFD_TAG_PINNED);
 
-		slot = radix_tree_iter_resume(slot, &iter);
-		xa_unlock_irq(&mapping->i_pages);
+		if (++tagged % XA_CHECK_SCHED)
+			continue;
+
+		xas_pause(xas);
+		xas_unlock_irq(xas);
 		cond_resched();
-		xa_lock_irq(&mapping->i_pages);
+		xas_lock_irq(xas);
 	}
-	xa_unlock_irq(&mapping->i_pages);
+	xas_unlock_irq(xas);
 }
 
 /*
@@ -83,7 +67,6 @@ static int memfd_wait_for_pins(struct address_space *mapping)
 	XA_STATE(xas, &mapping->i_pages, 0);
 	struct page *page;
 	int error, scan;
-	int cache_count;
 
 	memfd_tag_pins(&xas);
 
@@ -99,30 +82,13 @@ static int memfd_wait_for_pins(struct address_space *mapping)
 		else if (schedule_timeout_killable((HZ << scan) / 200))
 			scan = LAST_SCAN;
 
-		start = 0;
-		rcu_read_lock();
-		radix_tree_for_each_tagged(slot, &mapping->i_pages, &iter,
-					   start, MEMFD_TAG_PINNED) {
-
-			page = radix_tree_deref_slot(slot);
-			if (radix_tree_exception(page)) {
-				if (radix_tree_deref_retry(page)) {
-					slot = radix_tree_iter_retry(&iter);
-					continue;
-				}
-
-				page = NULL;
-			}
-
-			cache_count = 1;
-			if (page && PageTransHuge(page) && !PageHuge(page))
-				cache_count = HPAGE_PMD_NR;
-
-			if (page && cache_count !=
-			    page_count(page) - total_mapcount(page)) {
-				if (scan < LAST_SCAN)
-					goto continue_resched;
-
+		xas_set(&xas, 0);
+		xas_lock_irq(&xas);
+		xas_for_each_marked(&xas, page, ULONG_MAX, MEMFD_TAG_PINNED) {
+			bool clear = true;
+			if (xa_is_value(page))
+				continue;
+			if (page_count(page) - page_mapcount(page) != 1) {
 				/*
 				 * On the last scan, we clean up all those tags
 				 * we inserted; but make a note that we still
@@ -165,8 +131,7 @@ static unsigned int *memfd_file_seals_ptr(struct file *file)
 #define F_ALL_SEALS (F_SEAL_SEAL | \
 		     F_SEAL_SHRINK | \
 		     F_SEAL_GROW | \
-		     F_SEAL_WRITE | \
-		     F_SEAL_FUTURE_WRITE)
+		     F_SEAL_WRITE)
 
 static int memfd_add_seals(struct file *file, unsigned int seals)
 {
