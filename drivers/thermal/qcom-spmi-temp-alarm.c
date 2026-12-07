@@ -38,10 +38,8 @@
 #define STATUS_GEN2_STATE_MASK		GENMASK(6, 4)
 #define STATUS_GEN2_STATE_SHIFT		4
 
-#define SHUTDOWN_CTRL1_OVERRIDE_S2	BIT(6)
+#define SHUTDOWN_CTRL1_OVERRIDE_MASK	GENMASK(7, 6)
 #define SHUTDOWN_CTRL1_THRESHOLD_MASK	GENMASK(1, 0)
-
-#define SHUTDOWN_CTRL1_RATE_25HZ	BIT(3)
 
 #define ALARM_CTRL_FORCE_ENABLE		BIT(7)
 
@@ -73,7 +71,6 @@ static const long temp_map_gen2_v1[THRESH_COUNT][STAGE_COUNT] = {
 
 struct qpnp_tm_chip {
 	struct regmap			*map;
-	struct device			*dev;
 	struct thermal_zone_device	*tz_dev;
 	unsigned int			subtype;
 	long				temp;
@@ -156,8 +153,6 @@ static int qpnp_tm_update_temp_no_adc(struct qpnp_tm_chip *chip)
 	unsigned int stage, stage_new, stage_old;
 	int ret;
 
-	WARN_ON(!mutex_is_locked(&chip->lock));
-
 	ret = qpnp_tm_get_temp_stage(chip);
 	if (ret < 0)
 		return ret;
@@ -194,15 +189,8 @@ static int qpnp_tm_get_temp(void *data, int *temp)
 	if (!temp)
 		return -EINVAL;
 
-	if (!chip->initialized) {
-		*temp = DEFAULT_TEMP;
-		return 0;
-	}
-
 	if (!chip->adc) {
-		mutex_lock(&chip->lock);
 		ret = qpnp_tm_update_temp_no_adc(chip);
-		mutex_unlock(&chip->lock);
 		if (ret < 0)
 			return ret;
 	} else {
@@ -218,72 +206,8 @@ static int qpnp_tm_get_temp(void *data, int *temp)
 	return 0;
 }
 
-static int qpnp_tm_update_critical_trip_temp(struct qpnp_tm_chip *chip,
-					     int temp)
-{
-	u8 reg;
-	bool disable_s2_shutdown = false;
-
-	WARN_ON(!mutex_is_locked(&chip->lock));
-
-	/*
-	 * Default: S2 and S3 shutdown enabled, thresholds at
-	 * 105C/125C/145C, monitoring at 25Hz
-	 */
-	reg = SHUTDOWN_CTRL1_RATE_25HZ;
-
-	if (temp == THERMAL_TEMP_INVALID ||
-	    temp < STAGE2_THRESHOLD_MIN) {
-		chip->thresh = THRESH_MIN;
-		goto skip;
-	}
-
-	if (temp <= STAGE2_THRESHOLD_MAX) {
-		chip->thresh = THRESH_MAX -
-			((STAGE2_THRESHOLD_MAX - temp) /
-			 TEMP_THRESH_STEP);
-		disable_s2_shutdown = true;
-	} else {
-		chip->thresh = THRESH_MAX;
-
-		if (chip->adc)
-			disable_s2_shutdown = true;
-		else
-			dev_warn(chip->dev,
-				 "No ADC is configured and critical temperature is above the maximum stage 2 threshold of 140 C! Configuring stage 2 shutdown at 140 C.\n");
-	}
-
-skip:
-	reg |= chip->thresh;
-	if (disable_s2_shutdown)
-		reg |= SHUTDOWN_CTRL1_OVERRIDE_S2;
-
-	return qpnp_tm_write(chip, QPNP_TM_REG_SHUTDOWN_CTRL1, reg);
-}
-
-static int qpnp_tm_set_trip_temp(void *data, int trip, int temp)
-{
-	struct qpnp_tm_chip *chip = data;
-	const struct thermal_trip *trip_points;
-	int ret;
-
-	trip_points = of_thermal_get_trip_points(chip->tz_dev);
-	if (!trip_points)
-		return -EINVAL;
-
-	if (trip_points[trip].type != THERMAL_TRIP_CRITICAL)
-		return 0;
-
-	mutex_lock(&chip->lock);
-	ret = qpnp_tm_update_critical_trip_temp(chip, temp);
-	mutex_unlock(&chip->lock);
-
-	return ret;
-}
-
 static const struct thermal_zone_of_device_ops qpnp_tm_sensor_ops = {
 	.get_temp = qpnp_tm_get_temp,
-	.set_trip_temp = qpnp_tm_set_trip_temp,
 };
 
 static irqreturn_t qpnp_tm_isr(int irq, void *data)
@@ -293,29 +217,6 @@ static irqreturn_t qpnp_tm_isr(int irq, void *data)
 	thermal_zone_device_update(chip->tz_dev, THERMAL_EVENT_UNSPECIFIED);
 
 	return IRQ_HANDLED;
-}
-
-static int qpnp_tm_get_critical_trip_temp(struct qpnp_tm_chip *chip)
-{
-	int ntrips;
-	const struct thermal_trip *trips;
-	int i;
-
-	ntrips = of_thermal_get_ntrips(chip->tz_dev);
-	if (ntrips <= 0)
-		return THERMAL_TEMP_INVALID;
-
-	trips = of_thermal_get_trip_points(chip->tz_dev);
-	if (!trips)
-		return THERMAL_TEMP_INVALID;
-
-	for (i = 0; i < ntrips; i++) {
-		if (of_thermal_is_trip_valid(chip->tz_dev, i) &&
-		    trips[i].type == THERMAL_TRIP_CRITICAL)
-			return trips[i].temperature;
-	}
-
-	return THERMAL_TEMP_INVALID;
 }
 
 /*
@@ -328,20 +229,17 @@ static int qpnp_tm_init(struct qpnp_tm_chip *chip)
 	unsigned int stage;
 	int ret;
 	u8 reg = 0;
-	int crit_temp;
-
-	mutex_lock(&chip->lock);
 
 	ret = qpnp_tm_read(chip, QPNP_TM_REG_SHUTDOWN_CTRL1, &reg);
 	if (ret < 0)
-		goto out;
+		return ret;
 
 	chip->thresh = reg & SHUTDOWN_CTRL1_THRESHOLD_MASK;
 	chip->temp = DEFAULT_TEMP;
 
 	ret = qpnp_tm_get_temp_stage(chip);
 	if (ret < 0)
-		goto out;
+		return ret;
 	chip->stage = ret;
 
 	stage = chip->subtype == QPNP_TM_SUBTYPE_GEN1
@@ -359,16 +257,12 @@ static int qpnp_tm_init(struct qpnp_tm_chip *chip)
 	reg |= chip->thresh & SHUTDOWN_CTRL1_THRESHOLD_MASK;
 	ret = qpnp_tm_write(chip, QPNP_TM_REG_SHUTDOWN_CTRL1, reg);
 	if (ret < 0)
-		goto out;
+		return ret;
 
 	/* Enable the thermal alarm PMIC module in always-on mode. */
 	reg = ALARM_CTRL_FORCE_ENABLE;
 	ret = qpnp_tm_write(chip, QPNP_TM_REG_ALARM_CTRL, reg);
 
-	chip->initialized = true;
-
-out:
-	mutex_unlock(&chip->lock);
 	return ret;
 }
 
@@ -387,9 +281,6 @@ static int qpnp_tm_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	dev_set_drvdata(&pdev->dev, chip);
-	chip->dev = &pdev->dev;
-
-	mutex_init(&chip->lock);
 
 	chip->map = dev_get_regmap(pdev->dev.parent, NULL);
 	if (!chip->map)
@@ -467,7 +358,12 @@ static int qpnp_tm_probe(struct platform_device *pdev)
 	if (ret < 0)
 		return ret;
 
-	thermal_zone_device_update(chip->tz_dev, THERMAL_EVENT_UNSPECIFIED);
+	chip->tz_dev = devm_thermal_zone_of_sensor_register(&pdev->dev, 0, chip,
+							&qpnp_tm_sensor_ops);
+	if (IS_ERR(chip->tz_dev)) {
+		dev_err(&pdev->dev, "failed to register sensor\n");
+		return PTR_ERR(chip->tz_dev);
+	}
 
 	return 0;
 }
