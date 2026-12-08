@@ -1116,11 +1116,6 @@ long vt_compat_ioctl(struct tty_struct *tty,
 	default:
 		return vt_ioctl(tty, cmd, (unsigned long)up);
 	}
-
-	return ret;
-
-fallback:
-	return vt_ioctl(tty, cmd, arg);
 }
 
 
