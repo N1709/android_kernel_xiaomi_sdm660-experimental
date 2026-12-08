@@ -2629,12 +2629,40 @@ static int mdss_fb_mmap(struct fb_info *info, struct vm_area_struct *vma)
 	return rc;
 }
 
+static int mdss_fb_setcolreg(unsigned regno, unsigned red, unsigned green,
+			     unsigned blue, unsigned transp,
+			     struct fb_info *info)
+{
+	u32 *pal = info->pseudo_palette;
+	u32 r, g, b;
+
+	(void)transp;
+	if (regno >= 16 || !pal)
+		return -EINVAL;
+	if (!info->var.red.length || !info->var.green.length ||
+	    !info->var.blue.length)
+		return -EINVAL;
+
+	r = red >> (16 - info->var.red.length);
+	g = green >> (16 - info->var.green.length);
+	b = blue >> (16 - info->var.blue.length);
+
+	pal[regno] = (r << info->var.red.offset) |
+		     (g << info->var.green.offset) |
+		     (b << info->var.blue.offset);
+	return 0;
+}
+
 static struct fb_ops mdss_fb_ops = {
 	.owner = THIS_MODULE,
 	.fb_open = mdss_fb_open,
 	.fb_release = mdss_fb_release,
 	.fb_check_var = mdss_fb_check_var,	/* vinfo check */
 	.fb_set_par = mdss_fb_set_par,	/* set the video mode */
+	.fb_setcolreg = mdss_fb_setcolreg,
+	.fb_fillrect = sys_fillrect,
+	.fb_copyarea = sys_copyarea,
+	.fb_imageblit = sys_imageblit,
 	.fb_blank = mdss_fb_blank,	/* blank display */
 	.fb_pan_display = mdss_fb_pan_display,	/* pan display */
 	.fb_ioctl_v2 = mdss_fb_ioctl,	/* perform fb specific ioctl */
