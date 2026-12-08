@@ -166,10 +166,11 @@ stm_master(struct stm_device *stm, unsigned int idx)
 static int stp_master_alloc(struct stm_device *stm, unsigned int idx)
 {
 	struct stp_master *master;
+	size_t size;
 
-	master = kzalloc(struct_size(master, chan_map,
-				     BITS_TO_LONGS(stm->data->sw_nchannels)),
-			 GFP_ATOMIC);
+	size = ALIGN(stm->data->sw_nchannels, 8) / 8;
+	size += sizeof(struct stp_master);
+	master = kzalloc(size, GFP_ATOMIC);
 	if (!master)
 		return -ENOMEM;
 
@@ -217,8 +218,8 @@ stm_output_disclaim(struct stm_device *stm, struct stm_output *output)
 	bitmap_release_region(&master->chan_map[0], output->channel,
 			      ilog2(output->nr_chans));
 
-	master->nr_free += output->nr_chans;
 	output->nr_chans = 0;
+	master->nr_free += output->nr_chans;
 }
 
 /*
@@ -243,9 +244,6 @@ static int find_free_channels(unsigned long *bitmap, unsigned int start,
 			;
 		if (i == width)
 			return pos;
-
-		/* step over [pos..pos+i) to continue search */
-		pos += i;
 	}
 
 	return -1;
@@ -588,22 +586,38 @@ ssize_t notrace stm_data_write(struct stm_data *data, unsigned int m,
 	ssize_t sz;
 	size_t pos;
 
-	if (data->ost_configured()) {
-		pos = data->ost_packet(data, count, buf);
-	} else {
-		for (pos = 0, p = buf; count > pos; pos += sz, p += sz) {
-			sz = min_t(unsigned int, count - pos, 8);
-			sz = data->packet(data, master, channel,
-						STP_PACKET_DATA, flags, sz, p);
-			flags = 0;
-			if (sz < 0)
-				break;
-		}
-		data->packet(data, master, channel, STP_PACKET_FLAG, 0, 0,
-		&nil);
+	for (pos = 0, sz = 0; pos < count; pos += sz) {
+		sz = min_t(unsigned int, count - pos, 8);
+		sz = data->packet(data, m, c, STP_PACKET_DATA, flags, sz,
+				  &((u8 *)buf)[pos]);
+		if (sz <= 0)
+			break;
 
+		if (ts_first) {
+			flags = 0;
+			ts_first = false;
+		}
 	}
-	return pos;
+
+	return sz < 0 ? sz : pos;
+}
+EXPORT_SYMBOL_GPL(stm_data_write);
+
+static ssize_t notrace
+stm_write(struct stm_device *stm, struct stm_output *output,
+	  unsigned int chan, const char *buf, size_t count)
+{
+	int err;
+
+	/* stm->pdrv is serialized against policy_mutex */
+	if (!stm->pdrv)
+		return -ENODEV;
+
+	err = stm->pdrv->write(stm->data, output, chan, buf, count);
+	if (err < 0)
+		return err;
+
+	return err;
 }
 
 static ssize_t stm_char_write(struct file *file, const char __user *buf,
@@ -717,7 +731,8 @@ static int stm_char_policy_set_ioctl(struct stm_file *stmf, void __user *arg)
 {
 	struct stm_device *stm = stmf->stm;
 	struct stp_policy_id *id;
-	int ret = -EINVAL, wlimit = 1;
+	char *ids[] = { NULL, NULL };
+	int ret = -EINVAL;
 	u32 size;
 
 	if (stmf->output.nr_chans)
@@ -745,10 +760,8 @@ static int stm_char_policy_set_ioctl(struct stm_file *stmf, void __user *arg)
 	if (id->__reserved_0 || id->__reserved_1)
 		goto err_free;
 
-	if (stm->data->sw_mmiosz)
-		wlimit = PAGE_SIZE / stm->data->sw_mmiosz;
-
-	if (id->width < 1 || id->width > wlimit)
+	if (id->width < 1 ||
+	    id->width > PAGE_SIZE / stm->data->sw_mmiosz)
 		goto err_free;
 
 	ids[0] = id->id;
@@ -868,11 +881,8 @@ int stm_register_device(struct device *parent, struct stm_data *stm_data,
 		return -ENOMEM;
 
 	stm->major = register_chrdev(0, stm_data->name, &stm_fops);
-	if (stm->major < 0) {
-		err = stm->major;
-		vfree(stm);
-		return err;
-	}
+	if (stm->major < 0)
+		goto err_free;
 
 	device_initialize(&stm->dev);
 	stm->dev.devt = MKDEV(stm->major, 0);
@@ -916,8 +926,10 @@ int stm_register_device(struct device *parent, struct stm_data *stm_data,
 err_device:
 	unregister_chrdev(stm->major, stm_data->name);
 
-	/* calls stm_device_release() */
+	/* matches device_initialize() above */
 	put_device(&stm->dev);
+err_free:
+	vfree(stm);
 
 	return err;
 }
@@ -1260,6 +1272,7 @@ int stm_source_register_device(struct device *parent,
 
 err:
 	put_device(&src->dev);
+	kfree(src);
 
 	return err;
 }

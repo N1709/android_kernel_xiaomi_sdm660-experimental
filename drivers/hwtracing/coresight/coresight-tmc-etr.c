@@ -50,28 +50,6 @@ struct etr_perf_buffer {
 #define TMC_ETR_SW_USB_BUF_SIZE SZ_32M
 
 /*
- * etr_perf_buffer - Perf buffer used for ETR
- * @etr_buf		- Actual buffer used by the ETR
- * @snaphost		- Perf session mode
- * @head		- handle->head at the beginning of the session.
- * @nr_pages		- Number of pages in the ring buffer.
- * @pages		- Array of Pages in the ring buffer.
- */
-struct etr_perf_buffer {
-	struct etr_buf		*etr_buf;
-	bool			snapshot;
-	unsigned long		head;
-	int			nr_pages;
-	void			**pages;
-};
-
-/* Convert the perf index to an offset within the ETR buffer */
-#define PERF_IDX2OFF(idx, buf)	((idx) % ((buf)->nr_pages << PAGE_SHIFT))
-
-/* Lower limit for ETR hardware buffer */
-#define TMC_ETR_PERF_MIN_BUF_SIZE	SZ_1M
-
-/*
  * The TMC ETR SG has a page size of 4K. The SG table contains pointers
  * to 4KB buffers. However, the OS may use a PAGE_SIZE different from
  * 4K (i.e, 16KB or 64KB). This implies that a single OS page could

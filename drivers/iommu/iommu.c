@@ -33,7 +33,6 @@
 #include <linux/bitops.h>
 #include <linux/debugfs.h>
 #include <linux/property.h>
-#include <linux/fsl/mc.h>
 #include <trace/events/iommu.h>
 #ifdef CONFIG_MSM_TZ_SMMU
 #include <soc/qcom/msm_tz_smmu.h>
@@ -46,7 +45,6 @@ static unsigned int iommu_def_domain_type = IOMMU_DOMAIN_IDENTITY;
 #else
 static unsigned int iommu_def_domain_type = IOMMU_DOMAIN_DMA;
 #endif
-static bool iommu_dma_strict __read_mostly = true;
 
 struct iommu_callback_data {
 	const struct iommu_ops *ops;
@@ -180,12 +178,6 @@ static int __init iommu_set_def_domain_type(char *str)
 	return 0;
 }
 early_param("iommu.passthrough", iommu_set_def_domain_type);
-
-static int __init iommu_dma_setup(char *str)
-{
-	return kstrtobool(str, &iommu_dma_strict);
-}
-early_param("iommu.strict", iommu_dma_setup);
 
 static ssize_t iommu_group_attr_show(struct kobject *kobj,
 				     struct attribute *__attr, char *buf)
@@ -1087,18 +1079,6 @@ struct iommu_group *pci_device_group(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(pci_device_group);
 
-/* Get the IOMMU group for device on fsl-mc bus */
-struct iommu_group *fsl_mc_device_group(struct device *dev)
-{
-	struct device *cont_dev = fsl_mc_cont_dev(dev);
-	struct iommu_group *group;
-
-	group = iommu_group_get(cont_dev);
-	if (!group)
-		group = iommu_group_alloc();
-	return group;
-}
-
 /**
  * iommu_group_get_for_dev - Find or create the IOMMU group for a device
  * @dev: target device
@@ -1147,13 +1127,6 @@ struct iommu_group *iommu_group_get_for_dev(struct device *dev)
 		group->default_domain = dom;
 		if (!group->domain)
 			group->domain = dom;
-
-		if (dom && !iommu_dma_strict) {
-			int attr = 1;
-			iommu_domain_set_attr(dom,
-					      DOMAIN_ATTR_DMA_USE_FLUSH_QUEUE,
-					      &attr);
-		}
 	}
 
 	ret = iommu_group_add_device(group, dev);
@@ -1506,16 +1479,7 @@ struct iommu_domain *iommu_get_domain_for_dev(struct device *dev)
 EXPORT_SYMBOL_GPL(iommu_get_domain_for_dev);
 
 /*
- * For IOMMU_DOMAIN_DMA implementations which already provide their own
- * guarantees that the group and its default domain are valid and correct.
- */
-struct iommu_domain *iommu_get_dma_domain(struct device *dev)
-{
-	return dev->iommu_group->default_domain;
-}
-
-/*
- * IOMMU groups are really the natural working unit of the IOMMU, but
+ * IOMMU groups are really the natrual working unit of the IOMMU, but
  * the IOMMU API works on domains and devices.  Bridge that gap by
  * iterating over the devices in a group.  Ideally we'd have a single
  * device which represents the requestor ID of the group, but we also
@@ -1928,6 +1892,7 @@ int iommu_domain_get_attr(struct iommu_domain *domain,
 	struct iommu_domain_geometry *geometry;
 	bool *paging;
 	int ret = 0;
+	u32 *count;
 
 	switch (attr) {
 	case DOMAIN_ATTR_GEOMETRY:
@@ -1938,6 +1903,15 @@ int iommu_domain_get_attr(struct iommu_domain *domain,
 	case DOMAIN_ATTR_PAGING:
 		paging  = data;
 		*paging = (domain->pgsize_bitmap != 0UL);
+		break;
+	case DOMAIN_ATTR_WINDOWS:
+		count = data;
+
+		if (domain->ops->domain_get_windows != NULL)
+			*count = domain->ops->domain_get_windows(domain);
+		else
+			ret = -ENODEV;
+
 		break;
 	default:
 		if (!domain->ops->domain_get_attr)
@@ -1954,8 +1928,18 @@ int iommu_domain_set_attr(struct iommu_domain *domain,
 			  enum iommu_attr attr, void *data)
 {
 	int ret = 0;
+	u32 *count;
 
 	switch (attr) {
+	case DOMAIN_ATTR_WINDOWS:
+		count = data;
+
+		if (domain->ops->domain_set_windows != NULL)
+			ret = domain->ops->domain_set_windows(domain, *count);
+		else
+			ret = -ENODEV;
+
+		break;
 	default:
 		if (domain->ops->domain_set_attr == NULL)
 			return -EINVAL;

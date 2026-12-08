@@ -106,11 +106,6 @@ static void fuse_invalidate_attr_mask(struct inode *inode, u32 mask)
 	set_mask_bits(&get_fuse_inode(inode)->inval_mask, 0, mask);
 }
 
-static void fuse_invalidate_attr_mask(struct inode *inode, u32 mask)
-{
-	set_mask_bits(&get_fuse_inode(inode)->inval_mask, 0, mask);
-}
-
 /*
  * Mark the attributes as stale, so that at the next call to
  * ->getattr() they will be fetched from userspace

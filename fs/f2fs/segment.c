@@ -179,8 +179,6 @@ bool f2fs_need_SSR(struct f2fs_sb_info *sbi)
 		return true;
 	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
 		return true;
-	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
-		return true;
 
 	return free_sections(sbi) <= (node_secs + 2 * dent_secs + imeta_secs +
 			SM_I(sbi)->min_ssr_sections + reserved_sections(sbi));
@@ -398,9 +396,6 @@ void f2fs_balance_fs(struct f2fs_sb_info *sbi, bool need)
 		f2fs_balance_fs_bg(sbi, false);
 
 	if (!f2fs_is_checkpoint_ready(sbi))
-		return;
-
-	if (f2fs_is_checkpoint_ready(sbi))
 		return;
 
 	/*
@@ -2600,9 +2595,6 @@ static unsigned int __get_next_segno(struct f2fs_sb_info *sbi, int type)
 	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
 		return 0;
 
-	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED)))
-		return 0;
-
 	if (test_opt(sbi, NOHEAP) &&
 		(seg_type == CURSEG_HOT_DATA || IS_NODESEG(seg_type)))
 		return 0;
@@ -2877,15 +2869,6 @@ static int get_ssr_segment(struct f2fs_sb_info *sbi, int type,
 		if (i == seg_type)
 			continue;
 		if (!v_ops->get_victim(sbi, &segno, BG_GC, i, alloc_mode, age)) {
-			curseg->next_segno = segno;
-			return 1;
-		}
-	}
-
-	/* find valid_blocks=0 in dirty list */
-	if (unlikely(is_sbi_flag_set(sbi, SBI_CP_DISABLED))) {
-		segno = get_free_segment(sbi);
-		if (segno != NULL_SEGNO) {
 			curseg->next_segno = segno;
 			return 1;
 		}

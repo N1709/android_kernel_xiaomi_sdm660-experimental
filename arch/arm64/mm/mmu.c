@@ -32,8 +32,6 @@
 #include <linux/io.h>
 #include <linux/mm.h>
 #include <linux/vmalloc.h>
-#include <linux/dma-contiguous.h>
-#include <linux/cma.h>
 
 #include <asm/barrier.h>
 #include <asm/cputype.h>
@@ -69,38 +67,22 @@ static pte_t bm_pte[PTRS_PER_PTE] __page_aligned_bss;
 static pmd_t bm_pmd[PTRS_PER_PMD] __page_aligned_bss __maybe_unused;
 static pud_t bm_pud[PTRS_PER_PUD] __page_aligned_bss __maybe_unused;
 
-struct dma_contig_early_reserve {
-	phys_addr_t base;
-	unsigned long size;
-};
+static DEFINE_SPINLOCK(swapper_pgdir_lock);
 
-static struct dma_contig_early_reserve dma_mmu_remap[MAX_CMA_AREAS];
-static int dma_mmu_remap_num;
-
-void __init dma_contiguous_early_fixup(phys_addr_t base, unsigned long size)
+void set_swapper_pgd(pgd_t *pgdp, pgd_t pgd)
 {
-	if (dma_mmu_remap_num >= ARRAY_SIZE(dma_mmu_remap)) {
-		pr_err("ARM64: Not enough slots for DMA fixup reserved regions!\n");
-		return;
-	}
-	dma_mmu_remap[dma_mmu_remap_num].base = base;
-	dma_mmu_remap[dma_mmu_remap_num].size = size;
-	dma_mmu_remap_num++;
-}
+	pgd_t *fixmap_pgdp;
 
-static bool dma_overlap(phys_addr_t start, phys_addr_t end)
-{
-	int i;
-
-	for (i = 0; i < dma_mmu_remap_num; i++) {
-		phys_addr_t dma_base = dma_mmu_remap[i].base;
-		phys_addr_t dma_end = dma_mmu_remap[i].base +
-			dma_mmu_remap[i].size;
-
-		if ((dma_base < end) && (dma_end > start))
-			return true;
-	}
-	return false;
+	spin_lock(&swapper_pgdir_lock);
+	fixmap_pgdp = pgd_set_fixmap(__pa_symbol(pgdp));
+	WRITE_ONCE(*fixmap_pgdp, pgd);
+	/*
+	 * We need dsb(ishst) here to ensure the page-table-walker sees
+	 * our new entry before set_p?d() returns. The fixmap's
+	 * flush_tlb_kernel_range() via clear_fixmap() does this for us.
+	 */
+	pgd_clear_fixmap();
+	spin_unlock(&swapper_pgdir_lock);
 }
 
 pgprot_t phys_mem_access_prot(struct file *file, unsigned long pfn,
@@ -236,8 +218,7 @@ static void init_pmd(pud_t *pudp, unsigned long addr, unsigned long end,
 
 		/* try section mapping first */
 		if (((addr | next | phys) & ~SECTION_MASK) == 0 &&
-		    (flags & NO_BLOCK_MAPPINGS) == 0 &&
-		    !dma_overlap(phys, phys + next - addr)) {
+		    (flags & NO_BLOCK_MAPPINGS) == 0) {
 			pmd_set_huge(pmdp, phys, prot);
 
 			/*
@@ -336,8 +317,7 @@ static void alloc_init_pud(pgd_t *pgdp, unsigned long addr, unsigned long end,
 		 * For 4K granule only, attempt to put down a 1GB block
 		 */
 		if (use_1G_block(addr, next, phys) &&
-		    (flags & NO_BLOCK_MAPPINGS) == 0 &&
-		    !dma_overlap(phys, phys + next - addr)) {
+		    (flags & NO_BLOCK_MAPPINGS) == 0) {
 			pud_set_huge(pudp, phys, prot);
 
 			/*
@@ -398,27 +378,6 @@ static phys_addr_t pgd_pgtable_alloc(void)
 	dsb(ishst);
 	return __pa(ptr);
 }
-
-/**
- * create_pgtable_mapping - create a pagetable mapping for given
- * physical start and end addresses.
- * @start: physical start address.
- * @end: physical end address.
- */
-void create_pgtable_mapping(phys_addr_t start, phys_addr_t end)
-{
-	unsigned long virt = (unsigned long)phys_to_virt(start);
-
-	if (virt < VMALLOC_START) {
-		pr_warn("BUG: not creating mapping for %pa at 0x%016lx - outside kernel range\n",
-			&start, virt);
-		return;
-	}
-
-	__create_pgd_mapping(init_mm.pgd, start, virt, end - start,
-				PAGE_KERNEL, NULL, 0);
-}
-EXPORT_SYMBOL_GPL(create_pgtable_mapping);
 
 /*
  * This function can only be used to modify existing table entries,
@@ -492,12 +451,7 @@ static void __init map_mem(pgd_t *pgdp)
 	struct memblock_region *reg;
 	int flags = 0;
 
-	/*
-	 * KFENCE requires linear map to be mapped at page granularity, so that
-	 * it is possible to protect/unprotect single pages in the KFENCE pool.
-	 */
-	if (debug_pagealloc_enabled() ||
-		IS_ENABLED(CONFIG_KFENCE))
+	if (debug_pagealloc_enabled())
 		flags = NO_BLOCK_MAPPINGS | NO_CONT_MAPPINGS;
 
 	/*
@@ -605,8 +559,6 @@ early_param("rodata", parse_rodata);
 #ifdef CONFIG_UNMAP_KERNEL_AT_EL0
 static int __init map_entry_trampoline(void)
 {
-	int i;
-
 	pgprot_t prot = rodata_enabled ? PAGE_KERNEL_ROX : PAGE_KERNEL_EXEC;
 	phys_addr_t pa_start = __pa_symbol(__entry_tramp_text_start);
 
@@ -615,15 +567,11 @@ static int __init map_entry_trampoline(void)
 
 	/* Map only the text into the trampoline page table */
 	memset(tramp_pg_dir, 0, PGD_SIZE);
-	__create_pgd_mapping(tramp_pg_dir, pa_start, TRAMP_VALIAS,
-			     entry_tramp_text_size(), prot, pgd_pgtable_alloc,
-			     0);
+	__create_pgd_mapping(tramp_pg_dir, pa_start, TRAMP_VALIAS, PAGE_SIZE,
+			     prot, pgd_pgtable_alloc, 0);
 
 	/* Map both the text and data into the kernel page table */
-	for (i = 0; i < DIV_ROUND_UP(entry_tramp_text_size(), PAGE_SIZE); i++)
-		__set_fixmap(FIX_ENTRY_TRAMP_TEXT1 - i,
-			     pa_start + i * PAGE_SIZE, prot);
-
+	__set_fixmap(FIX_ENTRY_TRAMP_TEXT, pa_start, prot);
 	if (IS_ENABLED(CONFIG_RANDOMIZE_BASE)) {
 		extern char __entry_tramp_data_start[];
 
@@ -715,398 +663,6 @@ void __init paging_init(void)
 	memblock_allow_resize();
 }
 
-#ifdef CONFIG_MEMORY_HOTPLUG
-/*
- * hotplug_paging() is used by memory hotplug to build new page tables
- * for hot added memory.
- */
-void hotplug_paging(phys_addr_t start, phys_addr_t size)
-{
-	int flags;
-
-	flags = debug_pagealloc_enabled() ? NO_BLOCK_MAPPINGS : 0;
-	__create_pgd_mapping(swapper_pg_dir, start, __phys_to_virt(start), size,
-		PAGE_KERNEL, pgd_pgtable_alloc, flags);
-}
-
-#ifdef CONFIG_MEMORY_HOTREMOVE
-#define PAGE_INUSE 0xFD
-
-static void  free_pagetable(struct page *page, int order, bool direct)
-{
-	unsigned long magic;
-	unsigned int nr_pages = 1 << order;
-
-	/* bootmem page has reserved flag */
-	if (PageReserved(page)) {
-		__ClearPageReserved(page);
-
-		magic = (unsigned long)page->lru.next;
-		if (magic == SECTION_INFO || magic == MIX_SECTION_INFO) {
-			while (nr_pages--)
-				put_page_bootmem(page++);
-		} else {
-			while (nr_pages--)
-				free_reserved_page(page++);
-		}
-	} else {
-		/*
-		 * Only direct pagetable allocation (those allocated via
-		 * hotplug) call the pgtable_page_ctor; vmemmap pgtable
-		 * allocations don't.
-		 */
-		if (direct)
-			pgtable_page_dtor(page);
-
-		free_pages((unsigned long)page_address(page), order);
-	}
-}
-
-static void free_pte_table(pmd_t *pmd, bool direct)
-{
-	pte_t *pte_start, *pte;
-	struct page *page;
-	int i;
-
-	pte_start =  (pte_t *) pmd_page_vaddr(*pmd);
-	/* Check if there is no valid entry in the PMD */
-	for (i = 0; i < PTRS_PER_PTE; i++) {
-		pte = pte_start + i;
-		if (!pte_none(*pte))
-			return;
-	}
-
-	page = pmd_page(*pmd);
-
-	free_pagetable(page, 0, direct);
-
-	/*
-	 * This spin lock could be only taken in _pte_aloc_kernel
-	 * in mm/memory.c and nowhere else (for arm64). Not sure if
-	 * the function above can be called concurrently. In doubt,
-	 * I am living it here for now, but it probably can be removed
-	 */
-	spin_lock(&init_mm.page_table_lock);
-	pmd_clear(pmd);
-	spin_unlock(&init_mm.page_table_lock);
-}
-
-static void free_pmd_table(pud_t *pud, bool direct)
-{
-	pmd_t *pmd_start, *pmd;
-	struct page *page;
-	int i;
-
-	pmd_start = (pmd_t *) pud_page_vaddr(*pud);
-	/* Check if there is no valid entry in the PMD */
-	for (i = 0; i < PTRS_PER_PMD; i++) {
-		pmd = pmd_start + i;
-		if (!pmd_none(*pmd))
-			return;
-	}
-
-	page = pud_page(*pud);
-
-	free_pagetable(page, 0, direct);
-
-	/*
-	 * This spin lock could be only taken in _pte_aloc_kernel
-	 * in mm/memory.c and nowhere else (for arm64). Not sure if
-	 * the function above can be called concurrently. In doubt,
-	 * I am living it here for now, but it probably can be removed
-	 */
-	spin_lock(&init_mm.page_table_lock);
-	pud_clear(pud);
-	spin_unlock(&init_mm.page_table_lock);
-}
-
-/*
- * When the PUD is folded on the PGD (three levels of paging),
- * there's no need to free PUDs
- */
-#if CONFIG_PGTABLE_LEVELS > 3
-static void free_pud_table(pgd_t *pgd, bool direct)
-{
-	pud_t *pud_start, *pud;
-	struct page *page;
-	int i;
-
-	pud_start = (pud_t *) pgd_page_vaddr(*pgd);
-	/* Check if there is no valid entry in the PUD */
-	for (i = 0; i < PTRS_PER_PUD; i++) {
-		pud = pud_start + i;
-		if (!pud_none(*pud))
-			return;
-	}
-
-	page = pgd_page(*pgd);
-
-	free_pagetable(page, 0, direct);
-
-	/*
-	 * This spin lock could be only
-	 * taken in _pte_aloc_kernel in
-	 * mm/memory.c and nowhere else
-	 * (for arm64). Not sure if the
-	 * function above can be called
-	 * concurrently. In doubt,
-	 * I am living it here for now,
-	 * but it probably can be removed.
-	 */
-	spin_lock(&init_mm.page_table_lock);
-	pgd_clear(pgd);
-	spin_unlock(&init_mm.page_table_lock);
-}
-#endif
-
-static void remove_pte_table(pte_t *pte, unsigned long addr,
-	unsigned long end, bool direct)
-{
-	unsigned long next;
-	void *page_addr;
-
-	for (; addr < end; addr = next, pte++) {
-		next = (addr + PAGE_SIZE) & PAGE_MASK;
-		if (next > end)
-			next = end;
-
-		if (!pte_present(*pte))
-			continue;
-
-		if (PAGE_ALIGNED(addr) && PAGE_ALIGNED(next)) {
-			/*
-			 * Do not free direct mapping pages since they were
-			 * freed when offlining, or simplely not in use.
-			 */
-			if (!direct)
-				free_pagetable(pte_page(*pte), 0, direct);
-
-			/*
-			 * This spin lock could be only
-			 * taken in _pte_aloc_kernel in
-			 * mm/memory.c and nowhere else
-			 * (for arm64). Not sure if the
-			 * function above can be called
-			 * concurrently. In doubt,
-			 * I am living it here for now,
-			 * but it probably can be removed.
-			 */
-			spin_lock(&init_mm.page_table_lock);
-			pte_clear(&init_mm, addr, pte);
-			spin_unlock(&init_mm.page_table_lock);
-		} else {
-			/*
-			 * If we are here, we are freeing vmemmap pages since
-			 * direct mapped memory ranges to be freed are aligned.
-			 *
-			 * If we are not removing the whole page, it means
-			 * other page structs in this page are being used and
-			 * we canot remove them. So fill the unused page_structs
-			 * with 0xFD, and remove the page when it is wholly
-			 * filled with 0xFD.
-			 */
-			memset((void *)addr, PAGE_INUSE, next - addr);
-
-			page_addr = page_address(pte_page(*pte));
-			if (!memchr_inv(page_addr, PAGE_INUSE, PAGE_SIZE)) {
-				free_pagetable(pte_page(*pte), 0, direct);
-
-				/*
-				 * This spin lock could be only
-				 * taken in _pte_aloc_kernel in
-				 * mm/memory.c and nowhere else
-				 * (for arm64). Not sure if the
-				 * function above can be called
-				 * concurrently. In doubt,
-				 * I am living it here for now,
-				 * but it probably can be removed.
-				 */
-				spin_lock(&init_mm.page_table_lock);
-				pte_clear(&init_mm, addr, pte);
-				spin_unlock(&init_mm.page_table_lock);
-			}
-		}
-	}
-
-	// I am adding this flush here in simmetry to the x86 code.
-	// Why do I need to call it here and not in remove_p[mu]d
-	flush_tlb_all();
-}
-
-static void remove_pmd_table(pmd_t *pmd, unsigned long addr,
-	unsigned long end, bool direct)
-{
-	unsigned long next;
-	void *page_addr;
-	pte_t *pte;
-
-	for (; addr < end; addr = next, pmd++) {
-		next = pmd_addr_end(addr, end);
-
-		if (!pmd_present(*pmd))
-			continue;
-
-		// check if we are using 2MB section mappings
-		if (pmd_sect(*pmd)) {
-			if (PAGE_ALIGNED(addr) && PAGE_ALIGNED(next)) {
-				if (!direct) {
-					free_pagetable(pmd_page(*pmd),
-						get_order(PMD_SIZE), direct);
-				}
-				/*
-				 * This spin lock could be only
-				 * taken in _pte_aloc_kernel in
-				 * mm/memory.c and nowhere else
-				 * (for arm64). Not sure if the
-				 * function above can be called
-				 * concurrently. In doubt,
-				 * I am living it here for now,
-				 * but it probably can be removed.
-				 */
-				spin_lock(&init_mm.page_table_lock);
-				pmd_clear(pmd);
-				spin_unlock(&init_mm.page_table_lock);
-			} else {
-				/* If here, we are freeing vmemmap pages. */
-				memset((void *)addr, PAGE_INUSE, next - addr);
-
-				page_addr = page_address(pmd_page(*pmd));
-				if (!memchr_inv(page_addr, PAGE_INUSE,
-						PMD_SIZE)) {
-					free_pagetable(pmd_page(*pmd),
-						get_order(PMD_SIZE), direct);
-
-					/*
-					 * This spin lock could be only
-					 * taken in _pte_aloc_kernel in
-					 * mm/memory.c and nowhere else
-					 * (for arm64). Not sure if the
-					 * function above can be called
-					 * concurrently. In doubt,
-					 * I am living it here for now,
-					 * but it probably can be removed.
-					 */
-					spin_lock(&init_mm.page_table_lock);
-					pmd_clear(pmd);
-					spin_unlock(&init_mm.page_table_lock);
-				}
-			}
-			continue;
-		}
-
-		BUG_ON(!pmd_table(*pmd));
-
-		pte = pte_offset_map(pmd, addr);
-		remove_pte_table(pte, addr, next, direct);
-		free_pte_table(pmd, direct);
-	}
-}
-
-static void remove_pud_table(pud_t *pud, unsigned long addr,
-	unsigned long end, bool direct)
-{
-	unsigned long next;
-	pmd_t *pmd;
-	void *page_addr;
-
-	for (; addr < end; addr = next, pud++) {
-		next = pud_addr_end(addr, end);
-		if (!pud_present(*pud))
-			continue;
-		/*
-		 * If we are using 4K granules, check if we are using
-		 * 1GB section mapping.
-		 */
-		if (pud_sect(*pud)) {
-			if (PAGE_ALIGNED(addr) && PAGE_ALIGNED(next)) {
-				if (!direct) {
-					free_pagetable(pud_page(*pud),
-						get_order(PUD_SIZE), direct);
-				}
-
-				/*
-				 * This spin lock could be only
-				 * taken in _pte_aloc_kernel in
-				 * mm/memory.c and nowhere else
-				 * (for arm64). Not sure if the
-				 * function above can be called
-				 * concurrently. In doubt,
-				 * I am living it here for now,
-				 * but it probably can be removed.
-				 */
-				spin_lock(&init_mm.page_table_lock);
-				pud_clear(pud);
-				spin_unlock(&init_mm.page_table_lock);
-			} else {
-				/* If here, we are freeing vmemmap pages. */
-				memset((void *)addr, PAGE_INUSE, next - addr);
-
-				page_addr = page_address(pud_page(*pud));
-				if (!memchr_inv(page_addr, PAGE_INUSE,
-						PUD_SIZE)) {
-
-					free_pagetable(pud_page(*pud),
-						get_order(PUD_SIZE), direct);
-
-					/*
-					 * This spin lock could be only
-					 * taken in _pte_aloc_kernel in
-					 * mm/memory.c and nowhere else
-					 * (for arm64). Not sure if the
-					 * function above can be called
-					 * concurrently. In doubt,
-					 * I am living it here for now,
-					 * but it probably can be removed.
-					 */
-					spin_lock(&init_mm.page_table_lock);
-					pud_clear(pud);
-					spin_unlock(&init_mm.page_table_lock);
-				}
-			}
-			continue;
-		}
-
-		BUG_ON(!pud_table(*pud));
-
-		pmd = pmd_offset(pud, addr);
-		remove_pmd_table(pmd, addr, next, direct);
-		free_pmd_table(pud, direct);
-	}
-}
-
-void remove_pagetable(unsigned long start, unsigned long end, bool direct)
-{
-	unsigned long next;
-	unsigned long addr;
-	pgd_t *pgd;
-	pud_t *pud;
-
-	for (addr = start; addr < end; addr = next) {
-		next = pgd_addr_end(addr, end);
-
-		pgd = pgd_offset_k(addr);
-		if (pgd_none(*pgd))
-			continue;
-
-		pud = pud_offset(pgd, addr);
-		remove_pud_table(pud, addr, next, direct);
-		/*
-		 * When the PUD is folded on the PGD (three levels of paging),
-		 * I did already clear the PMD page in free_pmd_table,
-		 * and reset the corresponding PGD==PUD entry.
-		 */
-#if CONFIG_PGTABLE_LEVELS > 3
-		free_pud_table(pgd, direct);
-#endif
-	}
-
-	flush_tlb_all();
-}
-
-
-#endif /* CONFIG_MEMORY_HOTREMOVE */
-#endif /* CONFIG_MEMORY_HOTPLUG */
-
 /*
  * Check whether a kernel address is valid (derived from arch/x86/).
  */
@@ -1147,7 +703,6 @@ int kern_addr_valid(unsigned long addr)
 
 	return pfn_valid(pte_pfn(pte));
 }
-EXPORT_SYMBOL_GPL(kern_addr_valid);
 #ifdef CONFIG_SPARSEMEM_VMEMMAP
 #if !ARM64_SWAPPER_USES_SECTION_MAPS
 int __meminit vmemmap_populate(unsigned long start, unsigned long end, int node,
@@ -1164,7 +719,6 @@ int __meminit vmemmap_populate(unsigned long start, unsigned long end, int node,
 	pgd_t *pgdp;
 	pud_t *pudp;
 	pmd_t *pmdp;
-	int ret = 0;
 
 	do {
 		next = pmd_addr_end(addr, end);
@@ -1182,31 +736,20 @@ int __meminit vmemmap_populate(unsigned long start, unsigned long end, int node,
 			void *p = NULL;
 
 			p = vmemmap_alloc_block_buf(PMD_SIZE, node);
-			if (!p) {
-#ifdef CONFIG_MEMORY_HOTPLUG
-				vmemmap_free(start, end, altmap);
-#endif
-				ret = -ENOMEM;
-				break;
-			}
+			if (!p)
+				return -ENOMEM;
 
 			pmd_set_huge(pmdp, __pa(p), __pgprot(PROT_SECT_NORMAL));
 		} else
 			vmemmap_verify((pte_t *)pmdp, node, addr, next);
 	} while (addr = next, addr != end);
 
-	if (ret)
-		return vmemmap_populate_basepages(start, end, node);
-	else
-		return ret;
+	return 0;
 }
 #endif	/* CONFIG_ARM64_64K_PAGES */
 void vmemmap_free(unsigned long start, unsigned long end,
 		struct vmem_altmap *altmap)
 {
-#ifdef CONFIG_MEMORY_HOTREMOVE
-	remove_pagetable(start, end, false);
-#endif
 }
 #endif	/* CONFIG_SPARSEMEM_VMEMMAP */
 
@@ -1314,7 +857,7 @@ void __set_fixmap(enum fixed_addresses idx,
 	}
 }
 
-void *__init fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
+void *__init __fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
 {
 	const u64 dt_virt_base = __fix_to_virt(FIX_FDT);
 	int offset;
@@ -1367,20 +910,28 @@ void *__init fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
 	return dt_virt;
 }
 
+void *__init fixmap_remap_fdt(phys_addr_t dt_phys)
+{
+	void *dt_virt;
+	int size;
+
+	dt_virt = __fixmap_remap_fdt(dt_phys, &size, PAGE_KERNEL_RO);
+	if (!dt_virt)
+		return NULL;
+
+	memblock_reserve(dt_phys, size);
+	return dt_virt;
+}
+
 int __init arch_ioremap_pud_supported(void)
 {
-	/*
-	 * Only 4k granule supports level 1 block mappings.
-	 * SW table walks can't handle removal of intermediate entries.
-	 */
-	return IS_ENABLED(CONFIG_ARM64_4K_PAGES) &&
-	       !IS_ENABLED(CONFIG_ARM64_PTDUMP_DEBUGFS);
+	/* only 4k granule supports level 1 block mappings */
+	return IS_ENABLED(CONFIG_ARM64_4K_PAGES);
 }
 
 int __init arch_ioremap_pmd_supported(void)
 {
-	/* See arch_ioremap_pud_supported() */
-	return !IS_ENABLED(CONFIG_ARM64_PTDUMP_DEBUGFS);
+	return 1;
 }
 
 int pud_set_huge(pud_t *pudp, phys_addr_t phys, pgprot_t prot)
@@ -1473,8 +1024,7 @@ int pud_free_pmd_page(pud_t *pudp, unsigned long addr)
 	next = addr;
 	end = addr + PUD_SIZE;
 	do {
-		if (pmd_present(READ_ONCE(*pmdp)))
-			pmd_free_pte_page(pmdp, next);
+		pmd_free_pte_page(pmdp, next);
 	} while (pmdp++, next += PMD_SIZE, next != end);
 
 	pud_clear(pudp);

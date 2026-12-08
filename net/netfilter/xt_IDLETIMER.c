@@ -169,6 +169,8 @@ struct idletimer_tg *__idletimer_tg_find_by_label(const char *label)
 {
 	struct idletimer_tg *entry;
 
+	BUG_ON(!label);
+
 	list_for_each_entry(entry, &idletimer_tg_list, entry) {
 		if (!strcmp(label, entry->attr.attr.name))
 			return entry;
@@ -273,22 +275,6 @@ static int idletimer_resume(struct notifier_block *notifier,
 		break;
 	}
 	return NOTIFY_DONE;
-}
-
-static int idletimer_check_sysfs_name(const char *name, unsigned int size)
-{
-	int ret;
-
-	ret = xt_check_proc_name(name, size);
-	if (ret < 0)
-		return ret;
-
-	if (!strcmp(name, "power") ||
-	    !strcmp(name, "subsystem") ||
-	    !strcmp(name, "uevent"))
-		return -EINVAL;
-
-	return 0;
 }
 
 static int idletimer_check_sysfs_name(const char *name, unsigned int size)
