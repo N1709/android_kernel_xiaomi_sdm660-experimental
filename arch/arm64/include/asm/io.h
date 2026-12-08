@@ -122,6 +122,15 @@ static inline u64 __raw_readq(const volatile void __iomem *addr)
 #define writeb_relaxed(v,c)	((void)__raw_writeb((v),(c)))
 #define writew_relaxed(v,c)	((void)__raw_writew((__force u16)cpu_to_le16(v),(c)))
 #define writel_relaxed(v,c)	((void)__raw_writel((__force u32)cpu_to_le32(v),(c)))
+
+#define readb_relaxed_no_log(c)		readb_relaxed(c)
+#define readw_relaxed_no_log(c)		readw_relaxed(c)
+#define readl_relaxed_no_log(c)		readl_relaxed(c)
+#define readq_relaxed_no_log(c)		readq_relaxed(c)
+#define writeb_relaxed_no_log(v, c)	writeb_relaxed((v), (c))
+#define writew_relaxed_no_log(v, c)	writew_relaxed((v), (c))
+#define writel_relaxed_no_log(v, c)	writel_relaxed((v), (c))
+#define writeq_relaxed_no_log(v, c)	writeq_relaxed((v), (c))
 #define writeq_relaxed(v,c)	((void)__raw_writeq((__force u64)cpu_to_le64(v),(c)))
 
 /*

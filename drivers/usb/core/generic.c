@@ -24,6 +24,16 @@
 #include <uapi/linux/usb/audio.h>
 #include "usb.h"
 
+static bool is_audio(struct usb_interface_descriptor *desc)
+{
+	return desc->bInterfaceClass == USB_CLASS_AUDIO;
+}
+
+static bool is_uac3_config(struct usb_interface_descriptor *desc)
+{
+	return desc->bInterfaceProtocol == UAC_VERSION_3;
+}
+
 static inline const char *plural(int n)
 {
 	return (n == 1 ? "" : "s");

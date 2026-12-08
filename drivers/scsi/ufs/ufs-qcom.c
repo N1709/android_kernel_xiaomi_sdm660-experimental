@@ -164,10 +164,11 @@ static int ufs_qcom_enable_lane_clks(struct ufs_qcom_host *host)
 	if (err)
 		goto disable_rx_l0;
 
-	err = ufs_qcom_host_clk_enable(dev, "rx_lane1_sync_clk",
+	if (host->hba->lanes_per_direction > 1) {
+		err = ufs_qcom_host_clk_enable(dev, "rx_lane1_sync_clk",
 			host->rx_l1_sync_clk);
-	if (err)
-		goto disable_tx_l0;
+		if (err)
+			goto disable_tx_l0;
 
 		/* The tx lane1 clk could be muxed, hence keep this optional */
 		if (host->tx_l1_sync_clk)
@@ -192,7 +193,7 @@ static int ufs_qcom_init_lane_clks(struct ufs_qcom_host *host)
 	struct device *dev = host->hba->dev;
 
 	err = ufs_qcom_host_clk_get(dev,
-			"rx_lane0_sync_clk", &host->rx_l0_sync_clk);
+			"rx_lane0_sync_clk", &host->rx_l0_sync_clk, false);
 	if (err) {
 		dev_err(dev, "%s: failed to get rx_lane0_sync_clk, err %d\n",
 				__func__, err);
@@ -200,7 +201,7 @@ static int ufs_qcom_init_lane_clks(struct ufs_qcom_host *host)
 	}
 
 	err = ufs_qcom_host_clk_get(dev,
-			"tx_lane0_sync_clk", &host->tx_l0_sync_clk);
+			"tx_lane0_sync_clk", &host->tx_l0_sync_clk, false);
 	if (err) {
 		dev_err(dev, "%s: failed to get tx_lane0_sync_clk, err %d\n",
 				__func__, err);
@@ -210,7 +211,7 @@ static int ufs_qcom_init_lane_clks(struct ufs_qcom_host *host)
 	/* In case of single lane per direction, don't read lane1 clocks */
 	if (host->hba->lanes_per_direction > 1) {
 		err = ufs_qcom_host_clk_get(dev, "rx_lane1_sync_clk",
-			&host->rx_l1_sync_clk);
+			&host->rx_l1_sync_clk, false);
 		if (err) {
 			dev_err(dev, "%s: failed to get rx_lane1_sync_clk, err %d\n",
 					__func__, err);
@@ -219,7 +220,7 @@ static int ufs_qcom_init_lane_clks(struct ufs_qcom_host *host)
 
 		/* The tx lane1 clk could be muxed, hence keep this optional */
 		ufs_qcom_host_clk_get(dev, "tx_lane1_sync_clk",
-					&host->tx_l1_sync_clk);
+					&host->tx_l1_sync_clk, true);
 	}
 out:
 	return err;

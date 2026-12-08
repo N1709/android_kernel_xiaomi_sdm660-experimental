@@ -262,7 +262,7 @@ static int camera_v4l2_qbuf(struct file *filep, void *fh,
 	if (WARN_ON(!session))
 		return -EIO;
 	mutex_lock(&sp->lock);
-	ret = vb2_qbuf(&sp->vb2_q, pb);
+	ret = vb2_qbuf(&sp->vb2_q, NULL, pb);
 	mutex_unlock(&sp->lock);
 	return ret;
 }

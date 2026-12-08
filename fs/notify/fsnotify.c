@@ -42,13 +42,13 @@ void __fsnotify_vfsmount_delete(struct vfsmount *mnt)
 }
 
 /**
- * fsnotify_unmount_inodes - an sb is unmounting.  handle any watched inodes.
+ * fsnotify_sb_delete - an sb is unmounting.  handle any watched inodes.
  * @sb: superblock being unmounted.
  *
  * Called during unmount with no locks held, so needs to be safe against
  * concurrent modifiers. We temporarily drop sb->s_inode_list_lock and CAN block.
  */
-static void fsnotify_unmount_inodes(struct super_block *sb)
+void fsnotify_sb_delete(struct super_block *sb)
 {
 	struct inode *inode, *iput_inode = NULL;
 

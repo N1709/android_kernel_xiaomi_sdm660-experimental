@@ -210,10 +210,12 @@ extern void release_thread(struct task_struct *);
 
 unsigned long get_wchan(struct task_struct *p);
 
+#ifndef __ASM_VDSO_PROCESSOR_H
 static inline void cpu_relax(void)
 {
 	asm volatile("yield" ::: "memory");
 }
+#endif
 
 /* Thread switching */
 extern struct task_struct *cpu_switch_to(struct task_struct *prev,
@@ -284,6 +286,9 @@ extern void __init minsigstksz_setup(void);
 	_info.high;								\
 })
 #define on_thread_stack()	(on_task_stack(current, current_stack_pointer, NULL))
+
+extern unsigned int boot_reason;
+extern unsigned int cold_boot;
 
 #endif /* __ASSEMBLY__ */
 #endif /* __ASM_PROCESSOR_H */

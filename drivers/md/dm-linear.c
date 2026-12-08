@@ -214,6 +214,55 @@ static size_t linear_dax_copy_to_iter(struct dm_target *ti, pgoff_t pgoff,
 #define linear_dax_copy_to_iter NULL
 #endif
 
+int dm_linear_ctr(struct dm_target *ti, unsigned int argc, char **argv)
+{
+	return linear_ctr(ti, argc, argv);
+}
+EXPORT_SYMBOL_GPL(dm_linear_ctr);
+
+void dm_linear_dtr(struct dm_target *ti)
+{
+	linear_dtr(ti);
+}
+EXPORT_SYMBOL_GPL(dm_linear_dtr);
+
+int dm_linear_map(struct dm_target *ti, struct bio *bio)
+{
+	return linear_map(ti, bio);
+}
+EXPORT_SYMBOL_GPL(dm_linear_map);
+
+void dm_linear_status(struct dm_target *ti, status_type_t type,
+		      unsigned status_flags, char *result, unsigned maxlen)
+{
+	linear_status(ti, type, status_flags, result, maxlen);
+}
+EXPORT_SYMBOL_GPL(dm_linear_status);
+
+int dm_linear_prepare_ioctl(struct dm_target *ti, struct block_device **bdev)
+{
+	return linear_prepare_ioctl(ti, bdev);
+}
+EXPORT_SYMBOL_GPL(dm_linear_prepare_ioctl);
+
+int dm_linear_iterate_devices(struct dm_target *ti,
+			      iterate_devices_callout_fn fn, void *data)
+{
+	return linear_iterate_devices(ti, fn, data);
+}
+EXPORT_SYMBOL_GPL(dm_linear_iterate_devices);
+
+/*
+ * v4.20 reports zones through .report_zones, so CAF's old end_io zone
+ * remapping is obsolete.  android-verity still installs the callback.
+ */
+int dm_linear_end_io(struct dm_target *ti, struct bio *bio,
+		     blk_status_t *error)
+{
+	return DM_ENDIO_DONE;
+}
+EXPORT_SYMBOL_GPL(dm_linear_end_io);
+
 static struct target_type linear_target = {
 	.name   = "linear",
 	.version = {1, 4, 0},

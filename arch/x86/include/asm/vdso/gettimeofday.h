@@ -19,7 +19,6 @@
 #include <asm/msr.h>
 #include <asm/pvclock.h>
 #include <asm/mshyperv.h>
-#include <linux/compat_time.h>
 
 #define __vdso_data (VVAR(_vdso_data))
 

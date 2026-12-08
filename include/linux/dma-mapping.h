@@ -69,6 +69,20 @@
  * at least read-only at lesser-privileged levels).
  */
 #define DMA_ATTR_PRIVILEGED		(1UL << 9)
+#define DMA_ATTR_STRONGLY_ORDERED	(1UL << 10)
+#define DMA_ATTR_SKIP_ZEROING		(1UL << 11)
+#define DMA_ATTR_NO_DELAYED_UNMAP	(1UL << 12)
+#define DMA_ATTR_EXEC_MAPPING		(1UL << 13)
+#define DMA_ATTR_IOMMU_USE_UPSTREAM_HINT (1UL << 14)
+#define DMA_ATTR_FORCE_COHERENT		(1UL << 15)
+#define DMA_ATTR_FORCE_NON_COHERENT	(1UL << 16)
+#define DMA_ATTR_DELAYED_UNMAP		(1UL << 17)
+#define DMA_ATTR_IOMMU_USE_LLC_NWA	(1UL << 18)
+
+#ifndef DMA_ERROR_CODE
+#define DMA_ERROR_CODE			(~(dma_addr_t)0)
+#endif
+
 
 /*
  * A dma_addr_t can hold any valid DMA or bus address for the platform.
@@ -131,6 +145,10 @@ struct dma_map_ops {
 	int (*mapping_error)(struct device *dev, dma_addr_t dma_addr);
 	int (*dma_supported)(struct device *dev, u64 mask);
 	u64 (*get_required_mask)(struct device *dev);
+	void *(*remap)(struct device *dev, void *cpu_addr,
+			dma_addr_t handle, size_t size, unsigned long attrs);
+	void (*unremap)(struct device *dev, void *remapped_address,
+			size_t size);
 };
 
 extern const struct dma_map_ops dma_direct_ops;
@@ -571,6 +589,25 @@ static inline void dma_free_coherent(struct device *dev, size_t size,
 	return dma_free_attrs(dev, size, cpu_addr, dma_handle, 0);
 }
 
+static inline void *dma_remap(struct device *dev, void *cpu_addr,
+		dma_addr_t dma_handle, size_t size, unsigned long attrs)
+{
+	const struct dma_map_ops *ops = get_dma_ops(dev);
+
+	if (!ops->remap)
+		return NULL;
+	return ops->remap(dev, cpu_addr, dma_handle, size, attrs);
+}
+
+static inline void dma_unremap(struct device *dev, void *remapped_addr,
+			       size_t size)
+{
+	const struct dma_map_ops *ops = get_dma_ops(dev);
+
+	if (ops->unremap)
+		ops->unremap(dev, remapped_addr, size);
+}
+
 static inline int dma_mapping_error(struct device *dev, dma_addr_t dma_addr)
 {
 	const struct dma_map_ops *ops = get_dma_ops(dev);
@@ -734,6 +771,9 @@ int dma_declare_coherent_memory(struct device *dev, phys_addr_t phys_addr,
 void dma_release_declared_memory(struct device *dev);
 void *dma_mark_declared_memory_occupied(struct device *dev,
 					dma_addr_t device_addr, size_t size);
+dma_addr_t dma_get_device_base(struct device *dev,
+			       struct dma_coherent_mem *mem);
+unsigned long dma_get_size(struct dma_coherent_mem *mem);
 #else
 static inline int
 dma_declare_coherent_memory(struct device *dev, phys_addr_t phys_addr,
@@ -752,6 +792,17 @@ dma_mark_declared_memory_occupied(struct device *dev,
 				  dma_addr_t device_addr, size_t size)
 {
 	return ERR_PTR(-EBUSY);
+}
+
+static inline dma_addr_t
+dma_get_device_base(struct device *dev, struct dma_coherent_mem *mem)
+{
+	return 0;
+}
+
+static inline unsigned long dma_get_size(struct dma_coherent_mem *mem)
+{
+	return 0;
 }
 #endif /* CONFIG_HAVE_GENERIC_DMA_COHERENT */
 

@@ -85,6 +85,7 @@ struct xdp_sock {
 
 struct xdp_buff;
 #ifdef CONFIG_XDP_SOCKETS
+struct xdp_umem *xdp_get_umem_from_qid(struct net_device *dev, u16 queue_id);
 int xsk_generic_rcv(struct xdp_sock *xs, struct xdp_buff *xdp);
 /* Used from netdev driver */
 u64 *xsk_umem_peek_addr(struct xdp_umem *umem, u64 *addr);
@@ -152,6 +153,12 @@ static inline void xsk_umem_fq_reuse(struct xdp_umem *umem, u64 addr)
 	rq->handles[rq->length++] = addr;
 }
 #else
+static inline struct xdp_umem *xdp_get_umem_from_qid(
+					struct net_device *dev, u16 queue_id)
+{
+	return NULL;
+}
+
 static inline int xsk_generic_rcv(struct xdp_sock *xs, struct xdp_buff *xdp)
 {
 	return -ENOTSUPP;

@@ -324,3 +324,33 @@ long strnlen_unsafe_user(const void __user *unsafe_addr, long count)
 
 	return ret;
 }
+
+
+long probe_kernel_read(void *dst, const void *src, size_t size)
+{
+	return copy_from_kernel_nofault(dst, src, size);
+}
+EXPORT_SYMBOL_GPL(probe_kernel_read);
+
+long __probe_kernel_read(void *dst, const void *src, size_t size)
+{
+	return copy_from_kernel_nofault(dst, src, size);
+}
+EXPORT_SYMBOL_GPL(__probe_kernel_read);
+
+long notrace probe_kernel_write(void *dst, const void *src, size_t size)
+{
+	return copy_to_kernel_nofault(dst, src, size);
+}
+EXPORT_SYMBOL_GPL(probe_kernel_write);
+
+long notrace __probe_kernel_write(void *dst, const void *src, size_t size)
+{
+	return copy_to_kernel_nofault(dst, src, size);
+}
+EXPORT_SYMBOL_GPL(__probe_kernel_write);
+
+long strncpy_from_unsafe(char *dst, const void *unsafe_addr, long count)
+{
+	return strncpy_from_kernel_nofault(dst, unsafe_addr, count);
+}

@@ -72,6 +72,7 @@
  *		- kaddr  - page address
  *		- size   - region size
  */
+extern void flush_cache_all(void);
 extern void __flush_icache_range(unsigned long start, unsigned long end);
 extern int  invalidate_icache_range(unsigned long start, unsigned long end);
 extern void __flush_dcache_area(void *addr, size_t len);
@@ -126,6 +127,37 @@ static inline void flush_cache_range(struct vm_area_struct *vma,
 extern void __dma_map_area(const void *, size_t, int);
 extern void __dma_unmap_area(const void *, size_t, int);
 extern void __dma_flush_area(const void *, size_t);
+
+/*
+ * Compatibility aliases for the pre-4.20 cache maintenance names still used
+ * by the vendor drivers in this tree.
+ */
+static inline void dmac_flush_range(const void *start, const void *end)
+{
+	__dma_flush_area(start, (const char *)end - (const char *)start);
+}
+
+static inline void dmac_clean_range(const void *start, const void *end)
+{
+	__clean_dcache_area_poc((void *)start,
+				(const char *)end - (const char *)start);
+}
+
+static inline void dmac_inv_range(const void *start, const void *end)
+{
+	__inval_dcache_area((void *)start,
+			    (const char *)end - (const char *)start);
+}
+
+static inline void dmac_map_area(const void *start, size_t size, int dir)
+{
+	__dma_map_area(start, size, dir);
+}
+
+static inline void dmac_unmap_area(const void *start, size_t size, int dir)
+{
+	__dma_unmap_area(start, size, dir);
+}
 
 /*
  * Copy user data from/to a page which is mapped into a different

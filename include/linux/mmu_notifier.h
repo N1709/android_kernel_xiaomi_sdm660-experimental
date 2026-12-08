@@ -11,6 +11,16 @@
 struct mmu_notifier;
 struct mmu_notifier_ops;
 
+enum mmu_notifier_event {
+	MMU_NOTIFY_UNMAP = 0,
+	MMU_NOTIFY_CLEAR,
+	MMU_NOTIFY_PROTECTION_VMA,
+	MMU_NOTIFY_PROTECTION_PAGE,
+	MMU_NOTIFY_SOFT_DIRTY,
+	MMU_NOTIFY_RELEASE,
+	MMU_NOTIFY_MIGRATE,
+};
+
 #ifdef CONFIG_MMU_NOTIFIER
 
 /*

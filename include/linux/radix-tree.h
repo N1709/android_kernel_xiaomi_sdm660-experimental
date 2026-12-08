@@ -30,6 +30,9 @@
 #include <linux/types.h>
 #include <linux/xarray.h>
 
+/* Vendor compatibility: the 4.20 radix tree is xarray-backed. */
+#define radix_tree_exceptional_entry(ptr)	xa_is_value(ptr)
+
 /* Keep unconverted code working */
 #define radix_tree_root		xarray
 #define radix_tree_node		xa_node

@@ -363,6 +363,8 @@ struct net_bridge {
 #endif
 	u16				group_fwd_mask;
 	u16				group_fwd_mask_required;
+	bool				neigh_suppress_enabled;
+	bool				mtu_set_by_user;
 
 	/* STP */
 	bridge_id			designated_root;

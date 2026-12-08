@@ -331,6 +331,7 @@ of_get_coresight_platform_data(struct device *dev,
 			       const struct device_node *node)
 {
 	int ret = 0;
+	int i = 0;
 	struct coresight_platform_data *pdata;
 	struct device_node *ep = NULL;
 

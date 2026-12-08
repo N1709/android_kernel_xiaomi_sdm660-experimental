@@ -164,7 +164,8 @@ static int sdam_remove(struct platform_device *pdev)
 {
 	struct nvmem_device *nvmem = platform_get_drvdata(pdev);
 
-	return nvmem_unregister(nvmem);
+	nvmem_unregister(nvmem);
+	return 0;
 }
 
 static const struct of_device_id sdam_match_table[] = {

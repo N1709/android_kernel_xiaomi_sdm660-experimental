@@ -29,6 +29,8 @@
 
 struct pt_regs;
 
+extern char* (*arch_read_hardware_id)(void);
+
 void die(const char *msg, struct pt_regs *regs, int err);
 
 struct siginfo;

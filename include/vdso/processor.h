@@ -7,7 +7,13 @@
 
 #ifndef __ASSEMBLY__
 
+/*
+ * The kernel's asm/processor.h already provides cpu_relax(); including
+ * the vDSO variant as well redefines it in kernel builds.
+ */
+#ifndef __ASM_PROCESSOR_H
 #include <asm/vdso/processor.h>
+#endif
 
 #endif /* __ASSEMBLY__ */
 

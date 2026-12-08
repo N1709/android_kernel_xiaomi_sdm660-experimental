@@ -331,7 +331,8 @@ void __migration_entry_wait(struct mm_struct *mm, pte_t *ptep,
 	if (!get_page_unless_zero(page))
 		goto out;
 	pte_unmap_unlock(ptep, ptl);
-	put_and_wait_on_page_locked(page);
+	wait_on_page_locked(page);
+	put_page(page);
 	return;
 out:
 	pte_unmap_unlock(ptep, ptl);
@@ -365,7 +366,8 @@ void pmd_migration_entry_wait(struct mm_struct *mm, pmd_t *pmd)
 	if (!get_page_unless_zero(page))
 		goto unlock;
 	spin_unlock(ptl);
-	put_and_wait_on_page_locked(page);
+	wait_on_page_locked(page);
+	put_page(page);
 	return;
 unlock:
 	spin_unlock(ptl);

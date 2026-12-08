@@ -1516,6 +1516,7 @@ postcore_initcall(coresight_init);
 struct coresight_device *coresight_register(struct coresight_desc *desc)
 {
 	int ret;
+	int i;
 	int link_subtype;
 	int nr_refcnts = 1;
 	atomic_t *refcnts = NULL;

@@ -5,7 +5,7 @@
 #ifndef __ASSEMBLY__
 
 #include <linux/compiler.h>
-#include <linux/compat_time.h>
+#include <linux/time32.h>
 #include <uapi/linux/time.h>
 #include <uapi/linux/types.h>
 #include <uapi/asm-generic/errno-base.h>
@@ -17,7 +17,6 @@
 #include <vdso/math64.h>
 #include <vdso/processor.h>
 #include <vdso/time.h>
-#include <vdso/time32.h>
 #include <vdso/time64.h>
 
 #define VDSO_BASES	(CLOCK_TAI + 1)

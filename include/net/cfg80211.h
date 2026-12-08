@@ -4387,6 +4387,8 @@ struct wiphy {
 
 	u32 bss_select_support;
 
+	u64 cookie_counter;
+
 	u8 nan_supported_bands;
 
 	u32 txq_limit;

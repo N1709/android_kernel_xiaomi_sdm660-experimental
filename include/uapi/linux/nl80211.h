@@ -3248,9 +3248,6 @@ enum nl80211_sta_info {
 	NL80211_STA_INFO_MAX = __NL80211_STA_INFO_AFTER_LAST - 1
 };
 
-/* we renamed this - stay compatible */
-#define NL80211_STA_INFO_DATA_ACK_SIGNAL_AVG NL80211_STA_INFO_ACK_SIGNAL_AVG
-
 
 /**
  * enum nl80211_tid_stats - per TID statistics attributes

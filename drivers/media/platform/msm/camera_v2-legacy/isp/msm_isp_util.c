@@ -11,6 +11,7 @@
  */
 #include <linux/mutex.h>
 #include <linux/io.h>
+#include <linux/timekeeping.h>
 #include <media/v4l2-subdev.h>
 #include <linux/ratelimit.h>
 
@@ -203,7 +204,7 @@ uint32_t msm_isp_get_framedrop_period(
 void msm_isp_get_timestamp(struct msm_isp_timestamp *time_stamp,
 	struct vfe_device *vfe_dev)
 {
-	struct timespec ts;
+	struct timespec64 ts;
 
 	do_gettimeofday(&(time_stamp->event_time));
 	if (vfe_dev->vt_enable) {
@@ -211,7 +212,7 @@ void msm_isp_get_timestamp(struct msm_isp_timestamp *time_stamp,
 		time_stamp->buf_time.tv_sec    = time_stamp->vt_time.tv_sec;
 		time_stamp->buf_time.tv_usec   = time_stamp->vt_time.tv_usec;
 	} else {
-		get_monotonic_boottime(&ts);
+		ktime_get_boottime_ts64(&ts);
 		time_stamp->buf_time.tv_sec    = ts.tv_sec;
 		time_stamp->buf_time.tv_usec   = ts.tv_nsec/1000;
 	}
